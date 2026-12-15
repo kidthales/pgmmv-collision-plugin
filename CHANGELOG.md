@@ -5,13 +5,13 @@ All notable changes to `@kidthales/pgmmv-collision-plugin` are documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - 2026-11-18
+## [0.2.0] - 2026-12-14
 
 Modernizes `@kidthales/pgmmv-collision-plugin` for PGMMV's SpiderMonkey 33 (ES5.1) runtime with strict `@kidthales/pgmmv-types` JSDoc checking, a canonical `scripts/build.mjs` release bundler, a `node:test` verification suite, CI/publish workflow parity, and self-contained documentation.
 
 ### Added
 
-- **Canonical release bundler (`scripts/build.mjs`, `npm run build`) (`#61`, `#64`, `#65`)**: Added `buildPlugin`, `stripComments`, `assertSafeOutputPath`, and `resolveRealPath` to emit Prettier-formatted `dist/pgmmv-collision-plugin-v<version>.js` bundles while preserving `/**!` / `/*!` license banners, enforcing `fs.realpathSync` self-overwrite and `dist/` containment guards, preserving ES5.1 §7.3 `LineTerminator` boundaries, and rescanning template literal braces.
+- **Canonical release bundler (`scripts/build.mjs`, `npm run build`) (`#61`, `#64`, `#65`, `#69`)**: Added `buildPlugin`, `stripComments`, `assertSafeOutputPath`, and `resolveRealPath` to emit Prettier-formatted (`trailingComma: 'none'` fallback) `dist/pgmmv-collision-plugin-v<version>.js` bundles at canonical `realOutput` paths while preserving `/**!` / `/*!` license banners, splitting merged `CommentBlock` spans with leading trivia preservation, enforcing `fs.realpathSync` self-overwrite and `dist/` containment guards, preserving ES5.1 §7.3 `LineTerminator` boundaries, and extracting comment spans via `prettier/plugins/babel` AST parsing.
 - **Automated `node:test` suite (`tests/plugin.test.mjs`, `npm test`) (`#65`)**: Added 20 tests covering `plugin.js` metadata/hooks, editor-mode guards, `window.kt.collision` runtime registration, all 3 collision Link Conditions (`On Wall or Slope`, `On Slope Facing Downslope`, `On Slope Facing Upslope`), `scripts/build.mjs` symlink/containment/scanner edge cases, ESLint ES5 enforcement, and `tsc --noEmit` negative type checks.
 - **Release publishing workflow (`.github/workflows/publish.yml`) (`#61`, `#64`, `#65`)**: Added tag-triggered release validation verifying `RELEASE_TAG == "v" + package.json.version == plugin.js @version`, running `npm run lint && npm test`, and uploading the stripped `.js` bundle alongside `SHA256SUMS.txt`.
 - **Self-contained documentation (`README.md`, `CHANGELOG.md`) (`#65`)**: Removed the nonexistent `kidthales.com/pgmmv/collision-plugin/` link and documented standardized badges, GitHub Releases `.js` installation, all 3 Link Conditions and parameters, the `window.kt.collision` script API, npm scripts, and this Keep-a-Changelog history.
