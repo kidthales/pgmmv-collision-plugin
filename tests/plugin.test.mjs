@@ -488,7 +488,9 @@ test('scripts/build.mjs builds plugin.js preserving /**! banner and stripping JS
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const built = fs.readFileSync(outFile, 'utf8');
-    assert.match(built, /^\/\*\*![\s\S]*@version 0\.2\.0[\s\S]*\*\//);
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const escapedVersion = String(pkg.version).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(built, new RegExp(`^\\/\\*\\*![\\s\\S]*@version ${escapedVersion}[\\s\\S]*\\*\\/`));
     assert.doesNotMatch(built, /\/\/\/ <reference/);
     assert.doesNotMatch(built, /noinspection/);
     assert.doesNotMatch(built, /@param/);
@@ -652,7 +654,7 @@ test('stripComments preserves ES5.1 §7.3 LineTerminator boundaries across CR, L
   assert.equal(stripComments('var a = 1;\u2029'), 'var a = 1;\u2029');
 });
 
-test('stripComments rescans template literal braces and regex literals without stripping content', () => {
+test('stripComments preserves template literal braces and regex literals via Babel AST comment spans', () => {
   const input = [
     'var a = `head ${ { k: 1 /* strip */ } } /* keep */ // keep`;',
     'var b = `m1 ${1} /* keep1 */ ${ `nested ${2} /* keep2 */` } // keep3`;',
@@ -724,7 +726,7 @@ test('stripComments and buildPlugin handle division after contextual/future-rese
   }
 });
 
-test('stripComments still rescans regex literals after for-of, async await, and generator yield', () => {
+test('stripComments preserves regex literals after for-of, async await, and generator yield via Babel AST comment spans', () => {
   const input = [
     'for (var x of /a\\/\\*keep\\*\\//g) {} /* strip */',
     'async function f() { return await /b\\/\\*keep\\*\\//g; /* strip */ }',
@@ -1005,4 +1007,211 @@ test('tsc --noEmit rejects invalid @kidthales/pgmmv-types usage under checkJs', 
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test("buildPlugin defaults trailingComma to 'none' when .prettierrc is absent and writes canonical realOutput", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pgmmv-build-canonical-'));
+  try {
+    fs.writeFileSync(
+      path.join(tempRoot, 'package.json'),
+      JSON.stringify({ name: '@kidthales/canonical-plugin', version: '0.3.0' }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tempRoot, 'plugin.js'),
+      [
+        '/**!',
+        ' * @license MIT',
+        ' */',
+        'var cfg = {',
+        "  alpha: 'first-long-value-for-wrapping',",
+        "  beta: 'second-long-value-for-wrapping',",
+        "  gamma: 'third-long-value-for-wrapping',",
+        '};',
+        'var list = [',
+        "  'first-array-item-for-wrapping',",
+        "  'second-array-item-for-wrapping',",
+        "  'third-array-item-for-wrapping',",
+        '];',
+        'void [cfg, list];'
+      ].join('\n'),
+      'utf8'
+    );
+
+    const distDir = path.join(tempRoot, 'dist');
+    const realSubDir = path.join(distDir, 'real-sub');
+    const nestedDir = path.join(distDir, 'nested');
+    fs.mkdirSync(realSubDir, { recursive: true });
+    fs.mkdirSync(nestedDir, { recursive: true });
+
+    const symlinkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const aliasSubDir = path.join(distDir, 'alias-sub');
+    fs.symlinkSync(realSubDir, aliasSubDir, symlinkType);
+
+    const outPath = await buildPlugin({
+      rootDir: tempRoot,
+      cwd: tempRoot,
+      outputArg: path.join('dist', 'alias-sub', '..', 'alias-sub', 'bundle.js')
+    });
+
+    assert.equal(outPath, path.join(fs.realpathSync(realSubDir), 'bundle.js'));
+    const built = fs.readFileSync(outPath, 'utf8');
+    assert.doesNotMatch(built, /,\s*[}\]]/);
+    assert.match(built, /alpha:\s*"first-long-value-for-wrapping"/);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('stripComments splits merged CommentBlock spans preserving leading trivia for secondary banners', () => {
+  const input = [
+    '/**! @license MIT */',
+    '/** JSDoc block to strip */',
+    '/*! Secondary preserved banner */',
+    '/* trailing comment */',
+    'var x = 1;'
+  ].join('\n');
+
+  const output = stripComments(input);
+  assert.match(output, /^\/\*\*! @license MIT \*\//);
+  assert.match(output, /\n\/\*! Secondary preserved banner \*\//);
+  assert.doesNotMatch(output, /JSDoc block to strip/);
+  assert.doesNotMatch(output, /trailing comment/);
+  assert.match(output, /var x = 1;/);
+});
+
+test('On Wall or Slope defers instance lookup for ProjectCommon and guards null/undefined object resolution', () => {
+  const { ProjectCommon, SelfObject, ParentObject } = AGTK_CONSTANTS.switchVariableObjects;
+  const { TileGroupDefault } = AGTK_CONSTANTS.tileGroup;
+  const { ParentObjectInstanceIDId } = AGTK_CONSTANTS.objects.variables;
+
+  const lookupCounts = {};
+  const wallCalls = [];
+  const makeWallInstance = (id, variables) => ({
+    variables,
+    isWallTouched(opts) {
+      wallCalls.push({ instanceId: id, ...opts });
+      return false;
+    },
+    isSlopeTouched() {
+      return false;
+    }
+  });
+
+  let selfFirstNullCount = 0;
+  const Agtk = {
+    constants: AGTK_CONSTANTS,
+    log() {},
+    variables: {
+      get(id) {
+        return id === 5 ? { getValue: () => 42 } : null;
+      }
+    },
+    objectInstances: {
+      get(instanceId) {
+        lookupCounts[instanceId] = (lookupCounts[instanceId] || 0) + 1;
+        if (instanceId === 1) {
+          return makeWallInstance(1, { get: () => null });
+        }
+        if (instanceId === 2) {
+          selfFirstNullCount += 1;
+          return selfFirstNullCount === 1 ? null : makeWallInstance(2, { get: () => null });
+        }
+        if (instanceId === 3) {
+          return makeWallInstance(3, null);
+        }
+        if (instanceId === 4) {
+          return makeWallInstance(4, { get: () => null });
+        }
+        if (instanceId === 5) {
+          return makeWallInstance(5, {
+            get: (id) => (id === ParentObjectInstanceIDId ? { getValue: () => 999 } : null)
+          });
+        }
+        if (instanceId === 999) {
+          return null;
+        }
+        return null;
+      }
+    }
+  };
+
+  const plugin = loadPlugin({ Agtk, window: {} });
+  plugin.initialize();
+
+  // ProjectCommon resolves without calling Agtk.objectInstances.get(instanceId) inside resolveSwitchVariableObject
+  assert.equal(
+    plugin.execLinkCondition(
+      0,
+      [
+        { id: 100, value: ProjectCommon },
+        { id: 0, value: 5 }
+      ],
+      10,
+      1
+    ),
+    false
+  );
+  assert.equal(lookupCounts[1], 1);
+  assert.equal(wallCalls.at(-1).tileGroup, 42);
+
+  // SelfObject null instance falls back to UnsetObject -> TileGroupDefault
+  assert.equal(
+    plugin.execLinkCondition(
+      0,
+      [
+        { id: 100, value: SelfObject },
+        { id: 0, value: 5 }
+      ],
+      10,
+      2
+    ),
+    false
+  );
+  assert.equal(wallCalls.at(-1).tileGroup, TileGroupDefault);
+
+  // ParentObject with null instance.variables falls back to UnsetObject -> TileGroupDefault
+  assert.equal(
+    plugin.execLinkCondition(
+      0,
+      [
+        { id: 100, value: ParentObject },
+        { id: 0, value: 5 }
+      ],
+      10,
+      3
+    ),
+    false
+  );
+  assert.equal(wallCalls.at(-1).tileGroup, TileGroupDefault);
+
+  // ParentObject with missing ParentObjectInstanceIDId accessor falls back to UnsetObject -> TileGroupDefault
+  assert.equal(
+    plugin.execLinkCondition(
+      0,
+      [
+        { id: 100, value: ParentObject },
+        { id: 0, value: 5 }
+      ],
+      10,
+      4
+    ),
+    false
+  );
+  assert.equal(wallCalls.at(-1).tileGroup, TileGroupDefault);
+
+  // ParentObject with null resolved parent instance falls back to UnsetObject -> TileGroupDefault
+  assert.equal(
+    plugin.execLinkCondition(
+      0,
+      [
+        { id: 100, value: ParentObject },
+        { id: 0, value: 5 }
+      ],
+      10,
+      5
+    ),
+    false
+  );
+  assert.equal(wallCalls.at(-1).tileGroup, TileGroupDefault);
 });
